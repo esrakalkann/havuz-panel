@@ -3,7 +3,7 @@ import { db } from "./firebase";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import LessonsCalendar from "./LessonCalendar";
-import { differenceInMonths, startOfMonth, endOfMonth } from "date-fns";
+import { differenceInMonths } from "date-fns";
 import {
   collection,
   getDocs,
@@ -13,18 +13,16 @@ import {
   deleteDoc,
   onSnapshot,
 } from "firebase/firestore";
-//import logo from /Users/esrakalkan/Downloads/adasulogo.png
-//import { deleteDoc } from "firebase/firestore";
-
-
 
 const styles = {
   container: { 
-    fontFamily: "Inter, Roboto, Arial", 
-    padding: 20, 
-    maxWidth: "%100", 
-    margin: "0 auto",
-    background: "linear-gradient(to bottom right, #E6F7FF, #FFFFFF)" // arka plan su dalgası gibi
+    fontFamily: "Inter, Roboto, Arial",
+    padding: "20px 40px", // yanlardan biraz nefes alan ama tam genişlik
+    width: "100vw",        // ekranın tamamını kapla
+    minHeight: "100vh",    // dikeyde tam ekran
+    margin: 0,
+    background: "linear-gradient(to bottom right, #E6F7FF, #FFFFFF)",
+    boxSizing: "border-box",
   },
   header: { 
     display: "flex", 
@@ -32,21 +30,20 @@ const styles = {
     alignItems: "center", 
     marginBottom: 16,
     backgroundColor: "#E0F7FA", 
-    //color: "white", 
     padding: "12px 20px", 
-    borderRadius: 8 ,
-    minHeight:80
+    borderRadius: 8,
+    minHeight: 80
   },
   logo: {
     height: 80, 
-    width:"auto",  // logoyu büyütmek için
+    width:"auto", 
     marginRight: 15,
   },
   title: {
-    fontSize: 45,         // yazı boyutu büyütüldü
+    fontSize: 45,
     fontWeight: "bold",
     color: "#0D47A1",
-    margin:0      // koyu mavi
+    margin: 0
   },
   filters: { display: "flex", gap: 10, alignItems: "center" },
   main: { display: "flex", gap: 20 },
@@ -110,27 +107,30 @@ const btn = (active) => ({
   color: active ? "#fff" : "#222",
   cursor: "pointer",
 });
+
 function normalizeDate(dateField) {
-    if (!dateField) return null;
-    if (dateField.toDate) return dateField.toDate(); // Firestore Timestamp
-    if (dateField.seconds) return new Date(dateField.seconds * 1000); // Firestore raw object
-    if (typeof dateField === "string") return new Date(dateField); // ISO string
-    if (dateField instanceof Date) return dateField; // zaten Date
-    return null;
-  }
+  if (!dateField) return null;
+  if (dateField.toDate) return dateField.toDate();
+  if (dateField.seconds) return new Date(dateField.seconds * 1000);
+  if (typeof dateField === "string") return new Date(dateField);
+  if (dateField instanceof Date) return dateField;
+  return null;
+}
+
 export default function Dashboard() {
   const [kullanici, setKullanici] = useState([]);
   const [filter, setFilter] = useState("all");
+  const [searchTerm, setSearchTerm] = useState(""); // 🔍 yeni
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState({
     name: "",
     type: "çocuk",
     phone: "",
-    monthlyLessons: 12,
-    membershipType: "aylık", // yeni alan
+    monthlyLessons: 8,
+    membershipType: "aylık",
+    registrationDate: new Date(), // 🗓️ yeni alan
   });
   const [lessons, setLessons] = useState([]);
-
   const [selectedMember, setSelectedMember] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -138,8 +138,7 @@ export default function Dashboard() {
     fetchKullanici();
     resetLessons();
 
-    // 🔹 Dersleri anlık dinle
-    const q = collection(db, "lessons");
+    const q = collection(db, "lessonsReccurring");
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const list = snapshot.docs.map((doc) => ({
         id: doc.id,
@@ -158,23 +157,20 @@ export default function Dashboard() {
       setKullanici(list);
     } catch (err) {
       console.error("Fetch members error:", err);
-      alert("Üyeler yüklenirken hata oluştu. Konsolu kontrol et.");
+      alert("Üyeler yüklenirken hata oluştu.");
     }
     setLoading(false);
   }
 
-  // 🔹 Üyelik reset mantığı
   async function resetLessons() {
     const snap = await getDocs(collection(db, "kullanici"));
     const users = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
     for (const user of users) {
       if (!user.membershipType || !user.membershipStart) continue;
-
       const start = user.membershipStart.toDate
         ? user.membershipStart.toDate()
         : new Date(user.membershipStart);
-
       const monthsPassed = differenceInMonths(new Date(), start);
 
       let shouldReset = false;
@@ -183,12 +179,9 @@ export default function Dashboard() {
       if (user.membershipType === "aylık" && monthsPassed >= 1) {
         shouldReset = true;
         newLessons = 12;
-      } else if (user.membershipType === "3 aylık" && monthsPassed >= 1) {
+      } else if (["3 aylık", "yıllık"].includes(user.membershipType) && monthsPassed >= 1) {
         shouldReset = true;
-        newLessons = monthsPassed === 0 ? 8 : 12;
-      } else if (user.membershipType === "yıllık" && monthsPassed >= 1) {
-        shouldReset = true;
-        newLessons = monthsPassed === 0 ? 8 : 12;
+        newLessons = 12;
       }
 
       if (shouldReset) {
@@ -210,7 +203,6 @@ export default function Dashboard() {
     setSelectedMember(null);
     setIsModalOpen(false);
   };
-
   const deleteMember = async (id) => {
     try {
       await deleteDoc(doc(db, "kullanici", id));
@@ -221,17 +213,6 @@ export default function Dashboard() {
     }
   };
 
-  const addLesson = async (lesson) => {
-    try {
-      await addDoc(collection(db, "lessons"), {
-        ...lesson,
-        members: [],
-      });
-    } catch (err) {
-      console.error("Ders ekleme hatası:", err);
-    }
-  };
-
   const handleAddMember = async (e) => {
     e.preventDefault();
     if (!form.name.trim()) {
@@ -239,78 +220,112 @@ export default function Dashboard() {
       return;
     }
 
-    let initialLessons = form.monthlyLessons
-    ? Number(form.monthlyLessons)
-    : null;
-
-  // Eğer boş bırakılırsa otomatik ayarla
-  if (!initialLessons) {
-    if (form.membershipType === "aylık") {
-      initialLessons = 8; // aylık = 8
-    } else if (form.membershipType === "3 aylık" || form.membershipType === "yıllık") {
-      initialLessons = 8; // ilk ay = 8
-    } else {
-      initialLessons = 8; // fallback
-    }
-  }
-
-
     const payload = {
       name: form.name.trim(),
       type: form.type,
       phone: form.phone.trim(),
       membershipType: form.membershipType,
-      monthlyLessons: initialLessons,
+      monthlyLessons: form.monthlyLessons,
       attendedLessons: 0,
-      remainingLessons: initialLessons,
+      remainingLessons: form.monthlyLessons,
       membershipStart: new Date(),
+      registrationDate: form.registrationDate || new Date(), // 🆕
     };
 
     try {
       const ref = await addDoc(collection(db, "kullanici"), payload);
       setKullanici((prev) => [...prev, { id: ref.id, ...payload }]);
-      setForm({ name: "", type: "çocuk", phone: "", monthlyLessons: 12, membershipType: "monthly" });
+      setForm({
+        name: "",
+        type: "çocuk",
+        phone: "",
+        monthlyLessons: 8,
+        membershipType: "aylık",
+        registrationDate: new Date(),
+      });
     } catch (err) {
       console.error("Add member error:", err);
       alert("Üye eklenirken hata oldu.");
     }
   };
+  const [searchQuery, setSearchQuery] = useState("");
+  const q = typeof searchQuery === "string" ? searchQuery.toLowerCase().trim() : "";
 
-  // 🔹 Filtre
-  const filtered = kullanici.filter((m) => {
-    if (filter === "all") return true;
-    if (filter === "biten")
-      return (m.remainingLessons ?? (m.monthlyLessons - m.attendedLessons)) <= 0;
-    return m.type === filter;
-  });
+const filtered = (kullanici || []).filter((m = {}) => {
+  const matchesType =
+    filter === "all"
+      ? true
+      : filter === "biten"
+      ? ((m.monthlyLessons ?? 0) - (m.attendedLessons ?? 0)) <= 0
+      : m.type === filter;
 
+  const name  = String(m?.name ?? "").toLowerCase();
+  const phone = String(m?.phone ?? "").toLowerCase();
+
+  const matchesSearch = q === "" || name.includes(q) || phone.includes(q);
+
+  return matchesType && matchesSearch;
+});
+  
   return (
     <div style={styles.container}>
       <header style={styles.header}>
-      <header style={styles.header}>
-  <div style={{ display: "flex",justifyContent: "center", // yatayda ortalar
-  alignItems: "center" }}>
-    <img src="https://adasuyuzme.com/panel/uploads/settings_v/1280x720/adasulogo.png" alt="Logo" style={styles.logo} />
-    <h1 style={styles.title}>Adasu Yüzme Havuzu Takip Paneli</h1>
-  </div>
-  <div>
-    {/* filtre butonları burda */}
+  <div style={{ textAlign: "center" }}>
+    {/* Logo + Başlık */}
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "center",
+        marginBottom: 10,
+      }}
+    >
+      <img
+        src="https://adasuyuzme.com/panel/uploads/settings_v/1280x720/adasulogo.png"
+        alt="Logo"
+        style={styles.logo}
+      />
+      <h1 style={styles.title}>Adasu Yüzme Havuzu Takip Paneli</h1>
+    </div>
+
+    {/* Filtreler + Arama yan yana */}
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "center",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: 10,
+      }}
+    >
+      <button style={btn(filter === "all")} onClick={() => setFilter("all")}>Tümü ({kullanici.length})</button>
+      <button style={btn(filter === "çocuk")} onClick={() => setFilter("çocuk")}>Çocuk ({kullanici.filter(m => m.type === "çocuk").length})</button>
+      <button style={btn(filter === "kadın")} onClick={() => setFilter("kadın")}>Kadın ({kullanici.filter(m => m.type === "kadın").length})</button>
+      <button style={btn(filter === "erkek")} onClick={() => setFilter("erkek")}>Erkek ({kullanici.filter(m => m.type === "erkek").length})</button>
+      <button style={btn(filter === "biten")} onClick={() => setFilter("biten")}>Ders Hakkı Biten Üyeler</button>
+
+      {/* 🔍 Arama kutusu küçültülmüş */}
+      <input
+        type="text"
+        placeholder="Üye ara..."
+        value={searchQuery}
+        onChange={(e) => setSearchQuery(e.target.value)}
+        style={{
+          width: "200px",
+          padding: "6px 8px",
+          borderRadius: 6,
+          border: "1px solid #87CEFA",
+          fontSize: 16,
+        }}
+      />
+
+      <button style={{ marginLeft: 6 }} onClick={fetchKullanici}>Yenile</button>
+    </div>
   </div>
 </header>
-<header>
-</header>
-        <div style={styles.filters}>
-          <button style={btn(filter === "all")} onClick={() => setFilter("all")}>Tümü</button>
-          <button style={btn(filter === "çocuk")} onClick={() => setFilter("çocuk")}>Çocuk</button>
-          <button style={btn(filter === "kadın")} onClick={() => setFilter("kadın")}>Kadın</button>
-          <button style={btn(filter === "erkek")} onClick={() => setFilter("erkek")}>Erkek</button>
-          <button style={btn(filter==="biten")} onClick={() => setFilter("biten")}>Ders Hakkı Biten Üyeler</button>
-          <button style={{ marginLeft: 12 }} onClick={fetchKullanici}>Yenile</button>
-        </div>
-      </header>
+     
 
       <main style={styles.main}>
-        {/* Üyeler */}
         <section style={styles.left}>
           <h2>Üyeler {loading ? " (yükleniyor...)" : ""}</h2>
           <ul style={styles.list}>
@@ -318,7 +333,7 @@ export default function Dashboard() {
               <li style={styles.empty}>Gösterilecek üye yok.</li>
             )}
             {filtered.map((m) => {
-              const remaining = m.remainingLessons ?? (m.monthlyLessons - m.attendedLessons);
+              const remaining = (m.monthlyLessons ?? 0) - (m.attendedLessons ?? 0);
               return (
                 <li
                   key={m.id}
@@ -335,8 +350,7 @@ export default function Dashboard() {
                     <div style={styles.meta}>
                       Telefon: {m.phone || "—"} <br />
                       Üyelik: {m.membershipType} <br />
-                      Aylık: {m.monthlyLessons ?? 0} • Gelinen: {m.attendedLessons ?? 0} •
-                      Kalan: {remaining}
+                      Aylık: {m.monthlyLessons ?? 0} • Gelinen: {m.attendedLessons ?? 0} • Kalan: {remaining}
                     </div>
                   </div>
                 </li>
@@ -345,59 +359,46 @@ export default function Dashboard() {
           </ul>
         </section>
 
-        {/* Yeni üye ekle */}
+        {/* Üye ekleme formu */}
         <aside style={styles.right}>
           <h3>Yeni Üye Ekle</h3>
           <form onSubmit={handleAddMember} style={styles.form}>
             <label style={styles.label}>
               İsim
-              <input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                style={styles.input}
-                placeholder="Ad Soyad"
-              />
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={styles.input} placeholder="Ad Soyad" />
             </label>
             <label style={styles.label}>
-              Telefon Numarası
-              <input
-                value={form.phone}
-                onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                style={styles.input}
-                placeholder="Telefon Numarası"
-              />
+              Telefon
+              <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} style={styles.input} placeholder="Telefon" />
             </label>
             <label style={styles.label}>
               Grup
-              <select
-                value={form.type}
-                onChange={(e) => setForm({ ...form, type: e.target.value })}
-                style={styles.input}
-              >
+              <select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })} style={styles.input}>
                 <option value="çocuk">Çocuk</option>
                 <option value="kadın">Kadın</option>
                 <option value="erkek">Erkek</option>
               </select>
             </label>
             <label style={styles.label}>
-      Ders Sayısı (opsiyonel)
-      <input
-        type="number"
-        value={form.monthlyLessons}
-        onChange={(e) => setForm({ ...form, monthlyLessons: e.target.value })}
-        style={styles.input}
-        min={0}
-        placeholder="Boş bırakırsanız otomatik atanır"
-      />
-    </label>
-
+    Ders Sayısı (opsiyonel)
+    <input
+      type="number"
+      min={0}
+      value={form.monthlyLessons}
+      onChange={(e) =>
+        setForm({ ...form, monthlyLessons: Number(e.target.value) })
+      }
+      style={styles.input}
+      placeholder="Boş bırakırsanız otomatik 8 atanır"
+    />
+  </label>
+            <label style={styles.label}>
+              Kayıt Tarihi (opsiyonel)
+              <DatePicker selected={form.registrationDate} onChange={(d) => setForm({ ...form, registrationDate: d })} dateFormat="dd/MM/yyyy" />
+            </label>
             <label style={styles.label}>
               Üyelik Tipi
-              <select
-                value={form.membershipType}
-                onChange={(e) => setForm({ ...form, membershipType: e.target.value })}
-                style={styles.input}
-              >
+              <select value={form.membershipType} onChange={(e) => setForm({ ...form, membershipType: e.target.value })} style={styles.input}>
                 <option value="aylık">Aylık</option>
                 <option value="3 aylık">3 Aylık</option>
                 <option value="yıllık">Yıllık</option>
@@ -406,15 +407,13 @@ export default function Dashboard() {
             <button type="submit" style={styles.primaryBtn}>Ekle</button>
           </form>
         </aside>
-      </main>s
+      </main>
 
       {/* Ders Takvimi */}
       <div style={{ marginTop: 30 }}>
         <h2>Ders Takvimi</h2>
         <LessonsCalendar />
       </div>
-
-      
 
       {/* Üye modal */}
       {isModalOpen && selectedMember && (
@@ -428,34 +427,70 @@ export default function Dashboard() {
             <p>Tür: {selectedMember.type}</p>
             <p>Telefon: {selectedMember.phone || "—"}</p>
             <p>Üyelik: {selectedMember.membershipType}</p>
+            <p>Kayıt Tarihi: {selectedMember.registrationDate
+              ? new Date(selectedMember.registrationDate.seconds
+                ? selectedMember.registrationDate.seconds * 1000
+                : selectedMember.registrationDate
+              ).toLocaleDateString("tr-TR")
+              : "—"}
+            </p>
             <p>Aylık Ders: {selectedMember.monthlyLessons}</p>
             <p>Gelinen: {selectedMember.attendedLessons}</p>
             <p>Kalan: {selectedMember.remainingLessons}</p>
-
             <h3>Katıldığı Dersler</h3>
-<div style={{
-  maxHeight: "200px",
-  overflowY: "auto",
-  border: "1px solid #eee",
-  borderRadius: 6,
-  padding: "8px",
-  background: "#fafafa"
-}}>
-  {lessons
-    .filter((lesson) => lesson.attendees?.includes(selectedMember.id))
-    .map((lesson) => {
-      const date = lesson.date?.seconds
-        ? new Date(lesson.date.seconds * 1000)
-        : new Date(lesson.date);
-      return (
-        <div key={lesson.id} style={{ marginBottom: 6 }}>
-           - {date.toLocaleDateString("tr-TR")}  
-           - {date.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}  
-           - {lesson.lessonType} dersi
-        </div>
-      );
-    })}
-</div>
+            <div
+              style={{
+                maxHeight: "200px",
+                overflowY: "auto",
+                border: "1px solid #eee",
+                borderRadius: 6,
+                padding: "8px",
+                background: "#fafafa",
+              }}
+            >
+              {(() => {
+                const attendedLessons = [];
+
+                lessons.forEach((lesson) => {
+                  // Haftalık sistem (attendanceByDate)
+                  if (lesson.attendanceByDate) {
+                    Object.entries(lesson.attendanceByDate).forEach(([dateKey, list]) => {
+                      if (Array.isArray(list) && list.includes(selectedMember.id)) {
+                        attendedLessons.push({
+                          id: `${lesson.id}_${dateKey}`,
+                          date: dateKey,
+                          type: lesson.lessonType,
+                        });
+                      }
+                    });
+                  }
+
+                  // Eski sistem (tek seferlik dersler)
+                  if (Array.isArray(lesson.attendees) && lesson.attendees.includes(selectedMember.id)) {
+                    const d = normalizeDate(lesson.date);
+                    attendedLessons.push({
+                      id: `${lesson.id}_legacy`,
+                      date: d ? d.toISOString().split("T")[0] : "",
+                      type: lesson.lessonType,
+                    });
+                  }
+                });
+
+                if (attendedLessons.length === 0) {
+                  return <p style={{ color: "#777" }}>Bu üye henüz hiçbir derse katılmamış.</p>;
+                }
+
+                // Tarihe göre sırala (en yeni üstte)
+                attendedLessons.sort((a, b) => new Date(b.date) - new Date(a.date));
+
+                return attendedLessons.map((item) => (
+                  <div key={item.id} style={{ marginBottom: 6 }}>
+                    - {new Date(item.date).toLocaleDateString("tr-TR")} – {item.type} dersi
+                  </div>
+                ));
+              })()}
+            </div>
+
             <div style={{ marginTop: 15 }}>
               <button onClick={() => deleteMember(selectedMember.id)}>Üyeyi Sil</button>
               <button onClick={closeModal} style={{ marginLeft: 10 }}>Kapat</button>
@@ -464,32 +499,5 @@ export default function Dashboard() {
         </div>
       )}
     </div>
-
-    
   );
 }
-
-function AddLesson({ onAddLesson }) {
-  const [lessonType, setLessonType] = useState("kadın");
-  const [date, setDate] = useState(new Date());
-
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    onAddLesson({ lessonType, date });
-  };
-
-  return (
-    <form onSubmit={handleSubmit} style={{ marginBottom: 20 }}>
-      <label>Ders Türü: </label>
-      <select value={lessonType} onChange={(e) => setLessonType(e.target.value)}>
-        <option value="kadın">Kadın Dersi</option>
-        <option value="erkek">Erkek Dersi</option>
-        <option value="çocuk">Çocuk Dersi</option>
-      </select>
-      <label style={{ marginLeft: 10 }}>Tarih: </label>
-      <DatePicker selected={date} onChange={(d) => setDate(d)} />
-      <button type="submit" style={{ marginLeft: 10 }}>Ders Oluştur</button>
-    </form>
-  );
-}
-

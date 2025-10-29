@@ -13,7 +13,7 @@ function LessonDetail({ lesson, members }) {
 
   const handleAddMember = async (member) => {
     try {
-      const lessonRef = doc(db, "lessons", lesson.id);
+      const lessonRef = doc(db, "lessonsReccurring", lesson.id);
       await updateDoc(lessonRef, {
         members: [...lesson.members, member.name],
       });

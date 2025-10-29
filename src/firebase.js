@@ -7,12 +7,12 @@ import { getAuth } from "firebase/auth";
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
-    apiKey: "AIzaSyBcd6sGHrD5M8cq0RcUWqKAGZHxO_DlYXU",
-    authDomain: "havuz-panel.firebaseapp.com",
-    projectId: "havuz-panel",
-    storageBucket: "havuz-panel.appspot.com",
-    messagingSenderId: "522955525705",
-    appId: "1:522955525705:web:fb6d84941de9db8b4e7998"
+    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
 // Firebase başlat
